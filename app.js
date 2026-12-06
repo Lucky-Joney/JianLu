@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='2.0.0-beta.1';
+const APP_VERSION='2.0.1';
 const KEY='jianlu-v2';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -14,9 +14,9 @@ const modules={expense:{name:'费用管理',icon:'🧾',color:'#eaf1ff',caption:
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db));return true}catch(e){toast('存储空间不足，请先备份后减少图片');return false}}
 function toast(s){const el=$('#toast');el.textContent=s;el.classList.remove('hidden');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.add('hidden'),2600)}
 function backHome(){changePage('home')}
-function changePage(p,t){if(page===p&&(!t||tab===t))return;page=p;tab=t||(modules[p]?.tabs?.[0]||'');render()}
-function changeTab(t){if(tab===t)return;tab=t;renderView()}
-function navigateMonth(delta){const [y,m]=month.split('-').map(Number);const d=new Date(y,m-1+delta,1);month=`${d.getFullYear()}-${pad(d.getMonth()+1)}`;selectedDate=month+'-01';renderView()}
+function changePage(p,t){if(page===p&&(!t||tab===t))return;page=p;tab=t||(modules[p]?.tabs?.[0]||'');render();$('#view').scrollTop=0}
+function changeTab(t){if(tab===t)return;tab=t;document.querySelectorAll('#nav button').forEach(b=>{b.classList.toggle('active',b.textContent.trim()===t)});renderView();$('#view').scrollTop=0}
+function navigateMonth(delta){if(!delta)return;const [y,m]=month.split('-').map(Number);const d=new Date(y,m-1+delta,1);month=`${d.getFullYear()}-${pad(d.getMonth()+1)}`;selectedDate=month+'-01';renderView()}
 const row=(a,b)=>`<div class="detail"><span>${a}</span><b>${b}</b></div>`;
 function render(){const m=modules[page];$('#header').innerHTML=page==='home'||page==='settings'?`<img class="brandicon" src="icon-192.png" alt=""><div><div class="title">${page==='home'?'简录':'全局设置'}</div><div class="subtitle">${page==='home'?'个人工作与记录中心':'数据和软件管理'}</div></div><div class="spacer"></div>${page==='home'?'<button class="iconbtn" onclick="changePage(\'settings\')" aria-label="设置">⚙</button>':'<button class="iconbtn" onclick="backHome()">返回</button>'}`:`<button class="iconbtn" onclick="backHome()" aria-label="返回工作台">←</button><div><div class="title">${m.name}</div><div class="subtitle">${m.caption}</div></div><div class="spacer"></div>`;
 $('#view').className='view'+(page==='expense'?' expenseview':'');

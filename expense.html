@@ -190,7 +190,10 @@ input,textarea,select{user-select:text;-webkit-user-select:text;-webkit-touch-ca
 .menu>div:active{background:var(--bg);transform:scale(.995)}
 .menuArrow{flex:none;color:var(--sub);font-size:20px;font-weight:400}
 @media(prefers-reduced-motion:reduce){#main.enter>*,#main.enter #ls .it,#main.enter .hero .bar i,#main.enter .rk .bar i,#main.enter .stk i,#main.enter .col i,#main.enter .ring{animation:none!important}.sheet,.mask,.toast,.menu>div{transition:none!important}}
-html,body,#app{max-width:none!important;width:100%;height:100%!important}body{background:#f6f8fc!important}</style></head>
+html,body,#app{max-width:none!important;width:100%;height:100%!important}body{background:#f6f8fc!important}
+/* Embedded expense module: safe areas are handled once by Jianlu shell */
+:root{padding-top:0!important}html{scroll-padding-top:0!important}body{padding-top:0!important}#app{padding-top:0!important;padding-bottom:0!important}
+</style></head>
 <body><div id="app"><main id="main"></main>
 <nav id="nav"></nav>
 <div class="mask" id="mask" onclick="if(event.target===this)closeSheet()"><div class="sheet" id="sheet"></div></div>
