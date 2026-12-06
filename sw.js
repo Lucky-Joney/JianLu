@@ -1,27 +1,5 @@
-const CACHE='bxj-v1.2.2';
-const ASSETS=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png'];
-self.addEventListener('install',e=>{
- e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));
-});
-self.addEventListener('activate',e=>{
- e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('bxj-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));
-});
-self.addEventListener('fetch',e=>{
- const req=e.request;
- if(req.method!=='GET'||new URL(req.url).origin!==self.location.origin)return;
- if(new URL(req.url).pathname.endsWith('/version.json')){
-  e.respondWith(fetch(req,{cache:'no-store'}));return;
- }
- // Prefer the actual published HTML, never return an obsolete cached app on a normal online launch.
- if(req.mode==='navigate'){
-  e.respondWith(fetch(req,{cache:'no-store'}).then(r=>{
-   if(r.ok){const cp=r.clone();e.waitUntil(caches.open(CACHE).then(c=>c.put('index.html',cp)))}
-   return r;
-  }).catch(()=>caches.open(CACHE).then(c=>c.match('index.html')).then(c=>c||Response.error())));
-  return;
- }
- e.respondWith(caches.open(CACHE).then(c=>c.match(req)).then(hit=>hit||fetch(req).then(r=>{
-  if(r.ok){const cp=r.clone();e.waitUntil(caches.open(CACHE).then(c=>c.put(req,cp)))}
-  return r;
- })));
-});
+const CACHE='jianlu-preview-v2-0-0-b1';
+const ASSETS=['./','./index.html','./app.css','./app.js','./expense.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting())));
+self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>(k.startsWith('jianlu-')||k.startsWith('bxj-'))&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
+self.addEventListener('fetch',event=>{const req=event.request;if(req.method!=='GET'||new URL(req.url).origin!==self.location.origin)return;const u=new URL(req.url);if(u.pathname.endsWith('version.json')){event.respondWith(fetch(req,{cache:'no-store'}));return}if(req.mode==='navigate'){event.respondWith(fetch(req,{cache:'no-store'}).then(res=>{if(res.ok){const clone=res.clone();event.waitUntil(caches.open(CACHE).then(c=>c.put(req,clone)))}return res}).catch(()=>caches.match(req).then(hit=>hit||caches.match('./index.html'))));return}event.respondWith(caches.match(req).then(hit=>hit||fetch(req).then(res=>{if(res.ok){const clone=res.clone();event.waitUntil(caches.open(CACHE).then(c=>c.put(req,clone)))}return res})))})
