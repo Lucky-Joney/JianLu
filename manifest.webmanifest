@@ -1,1 +1,26 @@
-{"name":"简录","short_name":"简录","description":"费用、考勤、工资与工作日志","lang":"zh-CN","start_url":"./","scope":"./","display":"standalone","orientation":"portrait","background_color":"#f5f7fc","theme_color":"#f5f7fc","icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
+{
+  "name": "简录",
+  "short_name": "简录",
+  "description": "费用、考勤、工资与工作日志",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

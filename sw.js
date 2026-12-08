@@ -1,5 +1,47 @@
-const CACHE='jianlu-preview-v2-0-1-b1';
-const ASSETS=['./','./index.html','./app.css','./app.js','./expense.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
-self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting())));
-self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>(k.startsWith('jianlu-')||k.startsWith('bxj-'))&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',event=>{const req=event.request;if(req.method!=='GET'||new URL(req.url).origin!==self.location.origin)return;const u=new URL(req.url);if(u.pathname.endsWith('version.json')){event.respondWith(fetch(req,{cache:'no-store'}));return}if(req.mode==='navigate'){event.respondWith(fetch(req,{cache:'no-store'}).then(res=>{if(res.ok){const clone=res.clone();event.waitUntil(caches.open(CACHE).then(c=>c.put(req,clone)))}return res}).catch(()=>caches.match(req).then(hit=>hit||caches.match('./index.html'))));return}event.respondWith(caches.match(req).then(hit=>hit||fetch(req).then(res=>{if(res.ok){const clone=res.clone();event.waitUntil(caches.open(CACHE).then(c=>c.put(req,clone)))}return res})))})
+const cachePrefix = 'jianlu:' + self.registration.scope + ':';
+const cacheName = cachePrefix + '2.1.3';
+const shell = new URL('./', self.registration.scope).href;
+const assets = [
+  shell, './app.js?v=2.1.3', './app.css?v=2.1.3-c',
+  './expense.js?v=2.1.3', './expense-ui.css?v=2.1.3',
+  './storage.js?v=2.1.3', './theme.css?v=2.1.3',
+  './manifest.webmanifest?v=2.1.3', './icon-192.png', './icon-512.png'
+];
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(cacheName).then(cache =>
+    cache.addAll(assets.map(url => new Request(url, {cache:'reload'})))
+  ).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys
+    .filter(key => (key.startsWith(cachePrefix) || key === 'jianlu-preview-v2-0-1-b1') && key !== cacheName)
+    .map(key => caches.delete(key))
+  )).then(() => self.clients.claim()));
+});
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET' || !request.url.startsWith(shell)) return;
+
+  const rootPath = new URL(shell).pathname;
+  const path = new URL(request.url).pathname;
+  if (request.mode === 'navigate') {
+    if (path === rootPath + 'expense.html' || path === rootPath + 'expense') {
+      event.respondWith(Response.redirect(shell + '#expense'));
+      return;
+    }
+    if (path !== rootPath && path !== rootPath + 'index.html') return;
+    event.respondWith(fetch(request, {cache:'no-store'}).catch(async () => {
+      const cache = await caches.open(cacheName);
+      return await cache.match(shell) || Response.error();
+    }));
+    return;
+  }
+
+  if (!assets.some(asset => new URL(asset, shell).href === request.url)) return;
+  event.respondWith(caches.open(cacheName).then(async cache =>
+    await cache.match(request) || fetch(request)
+  ));
+});
