@@ -1,11 +1,11 @@
 const cachePrefix = 'jianlu:' + self.registration.scope + ':';
-const cacheName = cachePrefix + '2.1.3';
+const cacheName = cachePrefix + '2.0.0-home-divider';
 const shell = new URL('./', self.registration.scope).href;
 const assets = [
-  shell, './app.js?v=2.1.3', './app.css?v=2.1.3-c',
-  './expense.js?v=2.1.3', './expense-ui.css?v=2.1.3',
-  './storage.js?v=2.1.3', './theme.css?v=2.1.3',
-  './manifest.webmanifest?v=2.1.3', './icon-192.png', './icon-512.png'
+  shell, './parts.js?v=2.0.0', './apple-touch-icon.png?v=2.0.0', './app.js?v=2.0.0', './app.css?v=2.0.0',
+  './expense.js?v=2.0.0', './expense-ui.css?v=2.0.0',
+  './storage.js?v=2.0.0', './theme.css?v=2.0.0',
+  './manifest.webmanifest?v=2.0.0', './icon-192.png', './icon-512.png'
 ];
 
 self.addEventListener('install', event => {

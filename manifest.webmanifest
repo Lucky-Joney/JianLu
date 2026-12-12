@@ -1,7 +1,7 @@
 {
   "name": "简录",
   "short_name": "简录",
-  "description": "费用、考勤、工资与工作日志",
+  "description": "费用、考勤、工资、工作日志与拆机配件",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",

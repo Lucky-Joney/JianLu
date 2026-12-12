@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='2.1.3';
+const APP_VERSION='2.0.0';
 const DEFAULT_SALARY_DIVISOR=28;
 const KEY=jianluKey;
 const $=s=>document.querySelector(s);
@@ -29,7 +29,7 @@ function readSchedule(schedule){
 const defaults=()=>({
   attendance:{},schedule:readSchedule(),
   salary:{base:0,allowance:0,otherAllowance:0,nightFullFactor:1,nightHalfFactor:.5,unusedRestFactor:1,paidRestDays:2,divisor:DEFAULT_SALARY_DIVISOR},
-  preferences:{title:'简录',theme:'light',motion:true},settlements:{},logs:[],places:[]
+  preferences:{title:'简录',theme:'light',motion:true},settlements:{},logs:[],places:[],parts:[]
 });
 function readData(){
   const initial=defaults();
@@ -46,7 +46,7 @@ function readData(){
         theme:saved?.theme==='dark'?'dark':'light',
         motion:saved?.motion!==false
       },
-      attendance:data.attendance||{},logs:data.logs||[]
+      attendance:data.attendance||{},logs:data.logs||[],parts:Array.isArray(data.parts)?data.parts:[]
     };
   }catch{return initial}
 }
@@ -55,7 +55,8 @@ const modules={
   expense:{name:'费用管理',icon:'receipt',tabs:[]},
   attendance:{name:'考勤管理',icon:'calendar',tabs:['日历','登记','统计','设置']},
   salary:{name:'工资管理',icon:'wallet',tabs:['概览','明细','历史','设置']},
-  logs:{name:'工作日志',icon:'notebook',tabs:['日志','新增','查询','设置']}
+  logs:{name:'工作日志',icon:'notebook',tabs:['日志','新增','查询','设置']},
+  parts:{name:'拆机配件',icon:'component',tabs:['库存','订单','已售','分成']}
 };
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db));return true}catch(e){db=readData();toast('存储空间不足，请先备份后减少图片');return false}}
 function toast(s){const el=$('#toast');el.textContent=s;el.classList.remove('hidden');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.add('hidden'),2600)}
@@ -63,12 +64,14 @@ function backHome(){changePage('home')}
 function changePage(p,t){
   if(page===p&&(!t||tab===t))return;
   if(page==='expense' && typeof Expense!=='undefined')Expense.unmount();
+  if(p==='logs'){logDay='';editLogId=null;photoDraft=[];draftDay=today}
   page=p;
   tab=t||(modules[p]?.tabs?.[0]||'');
   render();
 }
 function changeTab(t){
   if(tab===t)return;
+  if(page==='logs'){logDay='';if(t==='新增'){editLogId=null;photoDraft=[];draftDay=today}}
   tab=t;
   renderNav();
   renderView();
@@ -127,11 +130,11 @@ function renderView(){
     Expense.mount(content,$('#nav'),$('#expense-overlays'),{toast,confirmAction});
     return;
   }
-  const pages={home,settings:globalSettings,attendance:attendancePage,salary:salaryPage,logs:logsPage};
+  const pages={home,settings:globalSettings,attendance:attendancePage,salary:salaryPage,logs:logsPage,parts:partsPage};
   view.innerHTML=`<div class="page${entering?' enter':''}">${pages[page]()}</div>`;
   if(entering)view.scrollTop=0;
   if(page==='logs'&&tab==='新增')bindLogPhotos();
-  if(page==='logs'&&tab==='查询')filterLogs();
+  if(page==='logs'&&tab==='查询'&&!logDay)filterLogs();
   if(page==='attendance'&&tab==='登记')adjustAttFields();
 }
 function home(){
@@ -143,6 +146,7 @@ function home(){
     expense:expenseCount?expenseCount+' 条费用记录':'记账、报销与票据',
     attendance:entry?'今日 · '+statusName(entry.status):'今日尚未登记',
     salary:db.salary.base>0?'本月试算 · '+fmt(calcMonth(currentMonth).total):'月薪试算与历史结算',
+    parts:db.parts.length?db.parts.filter(p=>partStage(p)==='库存').length+' 件待售 · '+db.parts.filter(p=>p.order&&!p.sale).length+' 单处理中':'配件库存、销售与分成',
     logs:logsToday?'今日 '+logsToday+' 条日志':'今日暂无日志'
   };
   const tile=(key,name,icon,summary)=>{
@@ -268,20 +272,75 @@ function saveSalary(event){
 async function settleSalary(){const v=calcMonth(month);if(v.missing>0&&!await confirmAction(`本月还有 ${v.missing} 天未登记。继续保存的工资快照可能不准确。是否仍要继续？`))return;if(!await confirmAction(`确认保存 ${month} 工资结算快照 ${fmt(v.total)}？可以重新结算覆盖同月快照。`))return;db.settlements[month]={...v,month,createdAt:new Date().toISOString(),salarySettings:{...db.salary}};if(save())toast('结算快照已保存')}
 function salaryHistory(){const all=Object.entries(db.settlements).sort((a,b)=>b[0].localeCompare(a[0]));return `<div class="panel"><h3>历史结算</h3>${all.length?all.map(([k,v])=>`<button class="item" onclick="showSettlement('${esc(k)}')"><div class="row"><b>${esc(k)}</b><b>${fmt(v.total)}</b></div><small>保存时间 ${esc(v.createdAt?.slice(0,10)||'')}</small></button>`).join(''):'<p class="muted">暂无已结算月份。在「工资 → 明细」中保存结算快照。</p>'}</div>`}
 function showSettlement(m){const v=db.settlements[m];if(!v)return;openModal(`<h3>${esc(m)} · 已保存结算</h3>${row('固定工资',fmt(v.base))}${row('补贴',fmt(v.allowance))}${row('晚间加班',fmt(v.night))}${row('休息额度加班',fmt(v.extraRest))}${row('超额请假扣款',fmt(v.deduct))}${row('结算金额',fmt(v.total))}<button class="button alt full" onclick="closeModal()">关闭</button>`)}
-function logsPage(){if(tab==='新增')return logsForm();if(tab==='查询')return logsSearch();if(tab==='设置')return logsSettings();return logsList()}
-function logsList(){const sorted=[...db.logs].sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);return `<div class="row"><h3 class="sectionhead">工作日志</h3><button class="button" onclick="newLog()">＋ 新增</button></div>${sorted.length?sorted.slice(0,30).map(logCard).join(''):'<div class="panel center"><p class="muted">还没有日志，记录你今天在哪里工作、做了什么吧。</p><button class="button" onclick="newLog()">写第一条工作日志</button></div>'}<p class="tagline">每天可以记录多条不同工作。历史记录可以在「查询」里按日期、地点或内容搜索。</p>`}
-function logCard(l){return `<button class="item" onclick="editLog('${esc(l.id)}')"><div class="between"><small>${esc(l.date)}</small><span class="status">${esc(l.status)}</span></div><b style="margin:8px 0">📍 ${esc(l.place)}</b><div style="font-size:13px;white-space:pre-wrap;line-height:1.5">${esc(l.content.slice(0,130))}${l.content.length>130?'…':''}</div>${l.photos?.length?`<small>📷 ${l.photos.length} 张图片</small>`:''}</button>`}
-function newLog(){editLogId=null;photoDraft=[];tab='新增';render()}
+let logDay='',draftDay=today,searchMonth='';
+function logsPage(){
+  if(tab==='新增')return logsForm();
+  if(tab==='设置')return logsSettings();
+  if(logDay)return logDayPage();
+  if(tab==='查询')return logsSearch();
+  return logsList();
+}
+function logDateLabel(date){
+  const [year,month,day]=date.split('-');
+  return `${year}年${Number(month)}月${Number(day)}日`;
+}
+function dayButtons(items){
+  const days=new Map();
+  for(const entry of items)days.set(entry.date,(days.get(entry.date)||0)+1);
+  return [...days.keys()].sort().reverse().map(date=>`<button class="item day-row" data-date="${esc(date)}" onclick="openLogDay(this.dataset.date)">
+    <b>${esc(logDateLabel(date))}</b><small>${days.get(date)} 条记录</small></button>`).join('');
+}
+function openLogDay(date){logDay=date;renderView();$('#view').scrollTop=0}
+function logsList(){
+  return `<div class="row"><h3 class="sectionhead">工作日期</h3><button class="button" onclick="newLog()">＋ 新增</button></div>
+    ${dayButtons(db.logs)||'<div class="panel center">还没有工作日志</div>'}`;
+}
+function logDayPage(){
+  const entries=db.logs.filter(x=>x.date===logDay);
+  return `<button class="text-action" onclick="openLogDay('')">${tab==='查询'?'返回查询':'返回日期列表'}</button>
+    <div class="row"><h3>${esc(logDateLabel(logDay))}</h3><button class="button alt" onclick="newLog(logDay)">新增记录</button></div>
+    ${entries.map(logCard).join('')||'<div class="panel center">当天暂无记录</div>'}`;
+}
+const taskKey=entry=>String(entry.taskId??entry.id);
+const taskTitle=entry=>entry.taskTitle||entry.content.split('\n')[0].slice(0,70);
+function continuingTasks(date){
+  const latest=new Map();
+  for(const entry of db.logs){
+    const key=taskKey(entry),previous=latest.get(key);
+    if(!previous||entry.date>previous.date||(entry.date===previous.date&&String(entry.id)>String(previous.id)))latest.set(key,entry);
+  }
+  return [...latest.values()].filter(x=>x.date<date&&x.status!=='已完成').sort((a,b)=>b.date.localeCompare(a.date));
+}
+function continuationOptions(date){
+  return '<option value="">新任务</option>'+continuingTasks(date).map(x=>`<option value="${esc(taskKey(x))}">${esc(taskTitle(x))} · ${esc(x.place)} · ${esc(x.date)}</option>`).join('');
+}
+function selectContinuation(form){
+  const task=continuingTasks(form.elements.date.value).find(x=>taskKey(x)===form.elements.task.value);
+  if(task){form.elements.place.value=task.place;form.elements.status.value=task.status}
+}
+function changeLogDate(form){
+  if(!form.elements.task)return;
+  const key=form.elements.task.value;
+  form.elements.task.innerHTML=continuationOptions(form.elements.date.value);
+  if([...form.elements.task.options].some(x=>x.value===key))form.elements.task.value=key;
+}
+function logCard(l){return `<button class="item" data-id="${esc(l.id)}" onclick="editLog(this.dataset.id)"><div class="between"><small>${l.taskTitle?esc(l.taskTitle):'工作记录'}</small><span class="status">${esc(l.status)}</span></div><b style="margin:8px 0">📍 ${esc(l.place)}</b><div style="font-size:13px;white-space:pre-wrap;line-height:1.5">${esc(l.content)}</div>${l.issue?`<small>后续事项 · ${esc(l.issue)}</small>`:''}${l.photos?.length?`<small>📷 ${l.photos.length} 张图片</small>`:''}</button>`}
+function newLog(date=today){draftDay=date;editLogId=null;photoDraft=[];tab='新增';render()}
 function editLog(id){editLogId=id;photoDraft=[...(db.logs.find(x=>String(x.id)===String(id))?.photos||[])];tab='新增';render()}
-function logsForm(){const l=db.logs.find(x=>String(x.id)===String(editLogId))||{date:today,place:'',content:'',issue:'',status:'进行中'};return `<div class="panel"><h3>${editLogId?'编辑工作日志':'新增工作日志'}</h3><form id="logForm" onsubmit="saveLog(event)"><div class="field"><label for="workDate">工作日期</label><span class="picker-control"><input type="date" id="workDate" name="date" value="${esc(l.date)}" required></span></div><div class="field"><label>工作地点（可选历史地点）</label><input class="input" name="place" list="places" value="${esc(l.place)}" maxlength="100" placeholder="例如：客户工厂 / 公司" required><datalist id="places">${db.places.map(p=>`<option value="${esc(p)}">`).join('')}</datalist></div><div class="field"><label>工作内容</label><textarea class="input" name="content" required maxlength="6000" placeholder="今天做了什么？">${esc(l.content)}</textarea></div><div class="field"><label>遇到的问题、后续事项（可选）</label><textarea class="input" name="issue" maxlength="3000" placeholder="待解决的问题、下一步计划">${esc(l.issue||'')}</textarea></div><div class="field"><label>工作状态</label><select class="input" name="status">${['进行中','已完成','待处理'].map(s=>`<option ${l.status===s?'selected':''}>${s}</option>`).join('')}</select></div><div class="field"><label>现场照片（最多3张；为保护本机存储，将压缩后保存）</label><input id="logPhotos" type="file" accept="image/*" multiple class="input"><div id="photoPreview" class="photos"></div></div><button class="button full" type="submit">保存工作日志</button>${editLogId?'<button class="button danger full" type="button" style="margin-top:8px" onclick="deleteLog()">删除此日志</button>':''}</form></div>`}
+function logsForm(){const l=db.logs.find(x=>String(x.id)===String(editLogId))||{date:draftDay,place:'',content:'',issue:'',status:'进行中'};return `<div class="panel"><h3>${editLogId?'编辑工作日志':'新增工作日志'}</h3><form id="logForm" onsubmit="saveLog(event)"><div class="field"><label for="workDate">工作日期</label><span class="picker-control"><input type="date" id="workDate" name="date" onchange="changeLogDate(this.form)" value="${esc(l.date)}" required></span></div>${editLogId?(l.taskTitle?`<p class="muted">关联任务 · ${esc(l.taskTitle)}</p>`:''):`<div class="field"><label for="taskChoice">继续未完成的任务</label><select id="taskChoice" name="task" class="input" onchange="selectContinuation(this.form)">${continuationOptions(l.date)}</select></div>`}<div class="field"><label>工作地点（可选历史地点）</label><input class="input" name="place" list="places" value="${esc(l.place)}" maxlength="100" placeholder="例如：客户工厂 / 公司" required><datalist id="places">${db.places.map(p=>`<option value="${esc(p)}">`).join('')}</datalist></div><div class="field"><label>工作内容</label><textarea class="input" name="content" required maxlength="6000" placeholder="今天做了什么？">${esc(l.content)}</textarea></div><div class="field"><label>遇到的问题、后续事项（可选）</label><textarea class="input" name="issue" maxlength="3000" placeholder="待解决的问题、下一步计划">${esc(l.issue||'')}</textarea></div><div class="field"><label>工作状态</label><select class="input" name="status">${['进行中','已完成','待处理'].map(s=>`<option ${l.status===s?'selected':''}>${s}</option>`).join('')}</select></div><div class="field"><label>现场照片（最多3张；为保护本机存储，将压缩后保存）</label><input id="logPhotos" type="file" accept="image/*" multiple class="input"><div id="photoPreview" class="photos"></div></div><button class="button full" type="submit">保存工作日志</button>${editLogId?'<button class="button danger full" type="button" style="margin-top:8px" onclick="deleteLog()">删除此日志</button>':''}</form></div>`}
 function bindLogPhotos(){setTimeout(()=>{const el=$('#logPhotos');if(!el)return;el.onchange=async ev=>{const files=[...ev.target.files];if(photoDraft.length+files.length>3)return toast('每条日志最多3张图片');try{for(const f of files){if(!f.type.startsWith('image/'))throw Error('只能选择图片');photoDraft.push(await compressImage(f))}renderPhotoPreview()}catch(e){toast(e.message||'图片读取失败')}ev.target.value=''};renderPhotoPreview()},0)}
 function renderPhotoPreview(){const p=$('#photoPreview');if(p)p.innerHTML=photoDraft.map((s,i)=>`<div style="position:relative"><img alt="附件${i+1}" src="${s}"><button type="button" class="iconbtn" onclick="removePhoto(${i})" style="position:absolute;right:0;top:0;padding:3px">×</button></div>`).join('')}
 function removePhoto(i){photoDraft.splice(i,1);renderPhotoPreview()}
 function compressImage(file){return new Promise((resolve,reject)=>{const reader=new FileReader;reader.onerror=()=>reject(Error('图片读取失败'));reader.onload=()=>{const im=new Image;im.onload=()=>{const scale=Math.min(1,920/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*scale));c.height=Math.max(1,Math.round(im.height*scale));const ctx=c.getContext('2d');ctx.drawImage(im,0,0,c.width,c.height);resolve(c.toDataURL('image/jpeg',.64))};im.onerror=()=>reject(Error('图片无效'));im.src=reader.result};reader.readAsDataURL(file)})}
-function saveLog(ev){ev.preventDefault();const f=new FormData(ev.target),place=String(f.get('place')||'').trim(),content=String(f.get('content')||'').trim(),date=String(f.get('date')||'');if(!place||!content||!date)return toast('请填写日期、地点和工作内容');const old=db.logs.find(x=>String(x.id)===String(editLogId));const log={id:old?.id||String(Date.now())+Math.floor(Math.random()*1000),date,place,content,issue:String(f.get('issue')||'').trim(),status:f.get('status'),photos:[...photoDraft],createdAt:old?.createdAt||new Date().toISOString()};db.logs=old?db.logs.map(x=>x.id===old.id?log:x):[log,...db.logs];if(!db.places.includes(place))db.places.push(place);if(!save())return;editLogId=null;photoDraft=[];tab='日志';render();toast('工作日志已保存')}
+function saveLog(ev){ev.preventDefault();const f=new FormData(ev.target),place=String(f.get('place')||'').trim(),content=String(f.get('content')||'').trim(),date=String(f.get('date')||'');if(!place||!content||!date)return toast('请填写日期、地点和工作内容');const old=db.logs.find(x=>String(x.id)===String(editLogId));const key=f.get('task');
+const prior=key?continuingTasks(date).find(x=>taskKey(x)===key):null;
+if(key&&!prior)return toast('该任务已完成或所选日期不适用');
+if(old&&db.logs.some(x=>x!==old&&taskKey(x)===taskKey(old)&&x.date===date))return toast('当天已有该任务的记录');
+const id=old?.id??crypto.randomUUID();
+const log={id,taskId:old?taskKey(old):prior?taskKey(prior):id,taskTitle:old?.taskTitle||(prior?taskTitle(prior):''),date,place,content,issue:String(f.get('issue')||'').trim(),status:f.get('status'),photos:[...photoDraft],createdAt:old?.createdAt||new Date().toISOString()};db.logs=old?db.logs.map(x=>x.id===old.id?log:x):[log,...db.logs];if(!db.places.includes(place))db.places.push(place);if(!save())return;editLogId=null;photoDraft=[];logDay=date;tab='日志';render();toast('工作日志已保存')}
 async function deleteLog(){if(!await confirmAction('确定删除这条工作日志及附带照片吗？'))return;db.logs=db.logs.filter(x=>String(x.id)!==String(editLogId));if(!save())return;editLogId=null;photoDraft=[];tab='日志';render()}
-function logsSearch(){return `<div class="panel"><h3>搜索工作日志</h3><div class="field"><label>关键词（地点、工作内容或待处理事项）</label><input id="logQuery" class="input" value="${esc(logSearch)}" placeholder="例如：客户、伺服、电机" oninput="filterLogs()"></div><div class="field"><label for="logMonth">指定月份（可选）</label><span class="picker-control"><input id="logMonth" type="month" onchange="filterLogs()"></span></div></div><div id="logResults"></div><script type="application/json" id="countData">${db.logs.length}</script>`}
-function filterLogs(){logSearch=$('#logQuery').value.trim();const m=$('#logMonth').value;const q=logSearch.toLowerCase(),items=db.logs.filter(x=>(!m||x.date.startsWith(m))&&[x.place,x.content,x.issue,x.status].join(' ').toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));$('#logResults').innerHTML=items.length?items.map(logCard).join(''):'<div class="panel muted center">没有符合条件的工作日志</div>'}
+function logsSearch(){return `<div class="panel"><h3>搜索工作日志</h3><div class="field"><label>关键词（地点、工作内容或待处理事项）</label><input id="logQuery" class="input" value="${esc(logSearch)}" placeholder="例如：客户、伺服、电机" oninput="filterLogs()"></div><div class="field"><label for="logMonth">指定月份（可选）</label><span class="picker-control"><input id="logMonth" type="month" value="${esc(searchMonth)}" onchange="filterLogs()"></span></div></div><div id="logResults"></div><script type="application/json" id="countData">${db.logs.length}</script>`}
+function filterLogs(){logSearch=$('#logQuery').value.trim();const m=searchMonth=$('#logMonth').value;const q=logSearch.toLowerCase(),items=db.logs.filter(x=>(!m||x.date.startsWith(m))&&[x.place,x.content,x.issue,x.status,x.taskTitle].join(' ').toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));$('#logResults').innerHTML=items.length?dayButtons(items):'<div class="panel muted center">没有符合条件的工作日志</div>'}
 function logsSettings(){return `<div class="panel"><h3>常用地点</h3><p class="tagline">新增日志时，使用过的工作地点会自动出现在输入提示中。</p>${db.places.length?db.places.map(x=>`<div class="detail"><span>${esc(x)}</span></div>`).join(''):'<p class="muted">尚无工作地点</p>'}</div><p class="hint">照片压缩后仍保存在本机；备份时会包含照片，建议定期导出备份。清除网站数据会删除这些记录。</p>`}
 function globalSettings(){
   const {title,theme,motion}=db.preferences;
@@ -325,7 +384,7 @@ function savePreferences(event){
   render();
 }
 function exportBackup(){const payload={format:'jianlu-backup',schema:1,exportedAt:new Date().toISOString(),appVersion:APP_VERSION,jianlu:db,expenseRaw:localStorage.getItem(expenseKey)};const blob=new Blob([JSON.stringify(payload)],{type:'application/json;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`简录备份-${today}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);toast('备份已生成，请保存好文件')}
-$('#restoreFile').addEventListener('change',async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;if(file.size>35*1024*1024)return toast('备份超过35MB，请联系支持');try{const parsed=JSON.parse(await file.text());if(parsed.format!=='jianlu-backup'||parsed.schema!==1||!parsed.jianlu||!Array.isArray(parsed.jianlu.logs)||typeof parsed.jianlu.attendance!=='object')throw Error('不是受支持的简录备份');if(parsed.expenseRaw!==null){const ex=JSON.parse(parsed.expenseRaw);if(!ex||!Array.isArray(ex.recs))throw Error('费用备份格式错误')}if(!await confirmAction('恢复备份会覆盖这台设备当前的费用、考勤、工资和工作日志！建议先导出现有备份。确定恢复吗？'))return;
+$('#restoreFile').addEventListener('change',async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;if(file.size>35*1024*1024)return toast('备份超过35MB，请联系支持');try{const parsed=JSON.parse(await file.text());if(parsed.format!=='jianlu-backup'||parsed.schema!==1||!parsed.jianlu||!Array.isArray(parsed.jianlu.logs)||typeof parsed.jianlu.attendance!=='object')throw Error('不是受支持的简录备份');if(parsed.expenseRaw!==null){const ex=JSON.parse(parsed.expenseRaw);if(!ex||!Array.isArray(ex.recs))throw Error('费用备份格式错误')}if(!await confirmAction('恢复备份会覆盖这台设备当前的费用、考勤、工资、工作日志和拆机配件！建议先导出现有备份。确定恢复吗？'))return;
 const oldJ=localStorage.getItem(KEY),oldB=localStorage.getItem(expenseKey);try{localStorage.setItem(KEY,JSON.stringify(parsed.jianlu));if(parsed.expenseRaw!==null)localStorage.setItem(expenseKey,parsed.expenseRaw)}catch(err){if(oldJ===null)localStorage.removeItem(KEY);else localStorage.setItem(KEY,oldJ);if(oldB===null)localStorage.removeItem(expenseKey);else localStorage.setItem(expenseKey,oldB);throw Error('本机空间不足，恢复已尝试回滚')}db=readData();render();toast('备份恢复成功')}catch(err){toast('恢复失败：'+err.message)}});
 const dialog=$('#modalback');
 function openModal(html){
