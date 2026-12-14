@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='2.0.2';
+const APP_VERSION='2.0.3';
 const DEFAULT_SALARY_DIVISOR=28;
 const KEY=jianluKey;
 const $=s=>document.querySelector(s);
@@ -342,21 +342,43 @@ function continuingTasks(date){
 function continuationOptions(date){
   return '<option value="">新任务</option>'+continuingTasks(date).map(x=>`<option value="${esc(taskKey(x))}">${esc(taskTitle(x))} · ${esc(x.place)} · ${esc(x.date)}</option>`).join('');
 }
+// Keep unsaved edits local to this open form when switching tasks.
+const continuationDrafts=new WeakMap();
 function selectContinuation(form){
-  const task=continuingTasks(form.elements.date.value).find(x=>taskKey(x)===form.elements.task.value);
-  if(task){form.elements.place.value=task.place;form.elements.status.value=task.status}
+  const fields=form.elements;
+  const key=fields.task.value;
+  const state=continuationDrafts.get(form) || {current:'',drafts:new Map()};
+  if(key===state.current)return;
+  state.drafts.set(state.current,{
+    place:fields.place.value,content:fields.content.value,status:fields.status.value,
+    issue:fields.issue.value,photos:photoDraft
+  });
+  const task=continuingTasks(fields.date.value).find(entry=>taskKey(entry)===key);
+  const draft=state.drafts.get(key);
+  const source=draft || task;
+  if(!source)return;
+  fields.place.value=source.place;
+  fields.content.value=source.content;
+  fields.status.value=source.status;
+  fields.issue.value=draft?.issue || '';
+  photoDraft=draft?.photos || [];
+  renderPhotoPreview();
+  state.current=key;
+  continuationDrafts.set(form,state);
 }
 function changeLogDate(form){
-  if(!form.elements.task)return;
-  const key=form.elements.task.value;
-  form.elements.task.innerHTML=continuationOptions(form.elements.date.value);
-  if([...form.elements.task.options].some(x=>x.value===key))form.elements.task.value=key;
+  const {task,date}=form.elements;
+  if(!task)return;
+  const key=task.value;
+  task.innerHTML=continuationOptions(date.value);
+  if([...task.options].some(option=>option.value===key))task.value=key;
+  else selectContinuation(form);
 }
 function logCard(l){return `<button class="item" data-id="${esc(l.id)}" onclick="editLog(this.dataset.id)"><div class="between"><small>${l.taskTitle?esc(l.taskTitle):'工作记录'}</small><span class="status">${esc(l.status)}</span></div><b style="margin:8px 0">📍 ${esc(l.place)}</b><div style="font-size:13px;white-space:pre-wrap;line-height:1.5">${esc(l.content)}</div>${l.issue?`<small>后续事项 · ${esc(l.issue)}</small>`:''}${l.photos?.length?`<small>📷 ${l.photos.length} 张图片</small>`:''}</button>`}
 function newLog(date=localDate()){draftDay=date;editLogId=null;photoDraft=[];tab='新增';render()}
 function editLog(id){editLogId=id;photoDraft=[...(db.logs.find(x=>String(x.id)===String(id))?.photos||[])];tab='新增';render()}
 function logsForm(){const l=db.logs.find(x=>String(x.id)===String(editLogId))||{date:draftDay,place:'',content:'',issue:'',status:'进行中'};return `<div class="panel"><h3>${editLogId?'编辑工作日志':'新增工作日志'}</h3><form id="logForm" onsubmit="saveLog(event)"><div class="field"><label for="workDate">工作日期</label><span class="picker-control"><input type="date" id="workDate" name="date" onchange="changeLogDate(this.form)" value="${esc(l.date)}" required></span></div>${editLogId?(l.taskTitle?`<p class="muted">关联任务 · ${esc(l.taskTitle)}</p>`:''):`<div class="field"><label for="taskChoice">继续未完成的任务</label><select id="taskChoice" name="task" class="input" onchange="selectContinuation(this.form)">${continuationOptions(l.date)}</select></div>`}<div class="field"><label>工作地点（可选历史地点）</label><input class="input" name="place" list="places" value="${esc(l.place)}" maxlength="100" placeholder="例如：客户工厂 / 公司" required><datalist id="places">${db.places.map(p=>`<option value="${esc(p)}">`).join('')}</datalist></div><div class="field"><label>工作内容</label><textarea class="input" name="content" required maxlength="6000" placeholder="今天做了什么？">${esc(l.content)}</textarea></div><div class="field"><label>遇到的问题、后续事项（可选）</label><textarea class="input" name="issue" maxlength="3000" placeholder="待解决的问题、下一步计划">${esc(l.issue||'')}</textarea></div><div class="field"><label>工作状态</label><select class="input" name="status">${['进行中','已完成','待处理'].map(s=>`<option ${l.status===s?'selected':''}>${s}</option>`).join('')}</select></div><div class="field"><label>现场照片（最多3张；为保护本机存储，将压缩后保存）</label><input id="logPhotos" type="file" accept="image/*" multiple class="input"><div id="photoPreview" class="photos"></div></div><button class="button full" type="submit">保存工作日志</button>${editLogId?'<button class="button danger full" type="button" style="margin-top:8px" onclick="deleteLog()">删除此日志</button>':''}</form></div>`}
-function bindLogPhotos(){setTimeout(()=>{const el=$('#logPhotos');if(!el)return;el.onchange=async ev=>{const files=[...ev.target.files];if(photoDraft.length+files.length>3)return toast('每条日志最多3张图片');try{for(const f of files){if(!f.type.startsWith('image/'))throw Error('只能选择图片');photoDraft.push(await compressImage(f))}renderPhotoPreview()}catch(e){toast(e.message||'图片读取失败')}ev.target.value=''};renderPhotoPreview()},0)}
+function bindLogPhotos(){setTimeout(()=>{const el=$('#logPhotos');if(!el)return;el.onchange=async ev=>{const photos=photoDraft;const files=[...ev.target.files];if(photos.length+files.length>3)return toast('每条日志最多3张图片');try{for(const f of files){if(!f.type.startsWith('image/'))throw Error('只能选择图片');photos.push(await compressImage(f))}renderPhotoPreview()}catch(e){toast(e.message||'图片读取失败')}ev.target.value=''};renderPhotoPreview()},0)}
 function renderPhotoPreview(){const p=$('#photoPreview');if(p)p.innerHTML=photoDraft.map((s,i)=>`<div style="position:relative"><img alt="附件${i+1}" src="${s}"><button type="button" class="iconbtn" onclick="removePhoto(${i})" style="position:absolute;right:0;top:0;padding:3px">×</button></div>`).join('')}
 function removePhoto(i){photoDraft.splice(i,1);renderPhotoPreview()}
 function compressImage(file){return new Promise((resolve,reject)=>{const reader=new FileReader;reader.onerror=()=>reject(Error('图片读取失败'));reader.onload=()=>{const im=new Image;im.onload=()=>{const scale=Math.min(1,920/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*scale));c.height=Math.max(1,Math.round(im.height*scale));const ctx=c.getContext('2d');ctx.drawImage(im,0,0,c.width,c.height);resolve(c.toDataURL('image/jpeg',.64))};im.onerror=()=>reject(Error('图片无效'));im.src=reader.result};reader.readAsDataURL(file)})}
