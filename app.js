@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='2.0.3';
+const APP_VERSION='2.0.4';
 const DEFAULT_SALARY_DIVISOR=28;
 const KEY=jianluKey;
 const $=s=>document.querySelector(s);
@@ -358,7 +358,7 @@ function selectContinuation(form){
   const source=draft || task;
   if(!source)return;
   fields.place.value=source.place;
-  fields.content.value=source.content;
+  fields.content.value=draft ? draft.content : (task.issue?.trim() || task.content);
   fields.status.value=source.status;
   fields.issue.value=draft?.issue || '';
   photoDraft=draft?.photos || [];
