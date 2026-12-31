@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='2.0.4';
+const APP_VERSION='2.0.5';
 const DEFAULT_SALARY_DIVISOR=28;
 const KEY=jianluKey;
 const $=s=>document.querySelector(s);
@@ -182,7 +182,43 @@ function selectAttendanceDate(date){
 function adjustAttFields(){const st=$('#attStatus')?.value;if(!st)return;$('#unitsBox').classList.toggle('hidden',!['leave','rest'].includes(st));$('#attNight').disabled=!['work','travel'].includes(st)}
 function saveAttendance(ev){ev.preventDefault();const d=$('#attDate').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return toast('日期格式错误');const status=$('#attStatus').value,night=['work','travel'].includes(status)?$('#attNight').value:'none';db.attendance[d]={status,units:['rest','leave'].includes(status)?Number($('#attUnits').value):0,night,note:$('#attNote').value.trim()};if(!save())return;selectedDate=d;month=d.slice(0,7);tab='日历';render();toast('考勤已保存')}
 async function deleteAttendance(){if(!await confirmAction('确认删除当天考勤记录？'))return;delete db.attendance[selectedDate];if(!save())return;tab='日历';render()}
-function attendanceStats(){const v=calcMonth(month);return `${monthBar()}<div class="metrics">${metric('已登记日期',v.entries+' 天')}${metric('正常出勤/外勤',v.work+' 天')}${metric('休息及请假',v.leave+' 天')}${metric('晚班一班',v.full+' 次')}${metric('晚班半班',v.half+' 次')}${metric('剩余休息额度',v.unused+' 天')}</div><div class="panel" style="margin-top:12px">${row('超出休息额度',v.over+' 天')}${row('尚未登记',v.missing+' 天')}</div>`}
+function attendanceStats(){const v=calcMonth(month);return `${monthBar()}<div class="metrics">${metric('已登记日期',v.entries+' 天')}${metric('正常出勤/外勤',v.work+' 天')}${metric('休息及请假',v.leave+' 天')}${metric('晚班一班',v.full+' 次')}${metric('晚班半班',v.half+' 次')}${metric('剩余休息额度',v.unused+' 天')}</div><div class="panel" style="margin-top:12px">${row('超出休息额度',v.over+' 天')}${row('尚未登记',v.missing+' 天')}</div><button class="button alt full" style="margin-top:12px" onclick="copyAttendance()">复制当月考勤</button>`}
+function monthlyAttendanceReport(m){
+  const v=calcMonth(m);
+  const lines=[m+' 考勤统计',
+    '已登记：'+v.entries+' 天',
+    '正常出勤/外勤：'+v.work+' 天',
+    '休息及请假：'+v.leave+' 天',
+    '晚班一班：'+v.full+' 次',
+    '晚班半班：'+v.half+' 次',
+    '剩余休息额度：'+v.unused+' 天',
+    '超出休息额度：'+v.over+' 天',
+    '尚未登记：'+v.missing+' 天（未登记不代表缺勤）',
+    '', '逐日考勤明细：'];
+  for(let day=1;day<=v.totalDays;day++){
+    const date=m+'-'+pad(day), e=db.attendance[date];
+    if(!e){lines.push(date+'：未登记');continue}
+    const details=[statusName(e.status)];
+    if(['rest','leave'].includes(e.status))details.push(normDays(e)+' 天');
+    if(['work','travel'].includes(e.status)&&['full','half'].includes(e.night))details.push('晚间'+nightLabel(e.night));
+    if(e.note?.trim())details.push('备注：'+e.note.trim().replace(/\s*\n\s*/g,'；'));
+    lines.push(date+'：'+details.join(' · '));
+  }
+  return lines.join('\n');
+}
+async function copyAttendance(){
+  const report=monthlyAttendanceReport(month);
+  try{
+    await navigator.clipboard.writeText(report);
+    toast('已复制当月考勤，可直接粘贴');
+  }catch{
+    if(openModal(`<h3>请长按文字复制考勤</h3>
+      <textarea class="input" id="attendanceReportText" aria-label="月度考勤" rows="12" readonly>${esc(report)}</textarea>
+      <button class="button full" onclick="closeModal()">关闭</button>`)){
+      $('#attendanceReportText').select();
+    }
+  }
+}
 function nightLabel(id){
   const {start,end}=db.schedule[id];
   const label=id==='full'?'一班':'半班';

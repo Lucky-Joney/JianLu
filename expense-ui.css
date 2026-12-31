@@ -233,3 +233,17 @@
   margin: 0;
   -webkit-appearance: none;
 }
+
+
+/* Bulk actions stay within reach when processing long reimbursement lists. */
+.expense-module .bulk-tools { position: sticky; top: 0; z-index: 2; }
+.expense-module .bulk-tools:empty { display: none; }
+.expense-module .bulk-tools .pickbar { position: static; flex-wrap: wrap; gap: 8px; margin: 0; }
+.expense-module .pickbar-info { display: grid; gap: 3px; flex: 1 1 100%; }
+.expense-module .pickbar-info small { font-size: 12px; }
+.expense-module .pickbar-actions { display: flex; gap: 8px; width: 100%; }
+.expense-module .pickbar-actions button { min-height: 40px; flex: 1; }
+.expense-module .pickbar-actions button:last-child { flex: 2; }
+.expense-module .pickbar-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.expense-module button.cb { padding: 0; background: var(--surface); }
+.expense-module button.cb.on { background: var(--p); }

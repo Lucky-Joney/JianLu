@@ -76,8 +76,8 @@ const Expense = (() => {
    m.querySelectorAll('[data-n]').forEach(e=>{const v=+e.dataset.n,t0=performance.now(),f=t=>{const p=Math.min(1,(t-t0)/800);e.textContent=money(v*(1-Math.pow(1-p,3)));if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)})}
   const ym=(d=new Date())=>d.getFullYear()+'-'+pad(d.getMonth()+1);
   function item(r){const c=CATS[r.cat],s=ST[r.st],on=S.pick.includes(r.id);
-   const cb=S.multi&&r.st=='draft'?`<span class="cb ${on?'on':''}">${on?'✓':''}</span>`:'';
-   return `<div class="it" onclick="${S.multi?(r.st=='draft'?`Expense.pk(${r.id})`:''):`Expense.openDetail(${r.id})`}">${cb}<div class="ic" style="background:${c[2]}22">${c[1]}</div><div class="mid"><b>${esc(r.title)}</b><small>${r.date.slice(5)} · ${esc(r.prj)} · ${esc(r.pay)}${(r.atts||[]).length?' · 📎'+r.atts.length:''}</small></div><div class="r"><b>${money(r.amt)}</b><span class="tag" style="color:${s[1]};background:${s[2]}">${s[0]}</span></div></div>`}
+   const cb=S.multi&&r.st===pickStatus()?`<button type="button" class="cb ${on?'on':''}" role="checkbox" aria-checked="${on}" aria-label="选择 ${esc(r.title)}" onclick="event.stopPropagation();Expense.pk(${r.id})">${on?'✓':''}</button>`:'';
+   return `<div class="it" onclick="${S.multi?(r.st===pickStatus()?`Expense.pk(${r.id})`:''):`Expense.openDetail(${r.id})`}">${cb}<div class="ic" style="background:${c[2]}22">${c[1]}</div><div class="mid"><b>${esc(r.title)}</b><small>${r.date.slice(5)} · ${esc(r.prj)} · ${esc(r.pay)}${(r.atts||[]).length?' · 📎'+r.atts.length:''}</small></div><div class="r"><b>${money(r.amt)}</b><span class="tag" style="color:${s[1]};background:${s[2]}">${s[0]}</span></div></div>`}
   function home(){const m=ym(),mr=S.recs.filter(r=>r.date.startsWith(m)),tot=sum(mr),pct=S.budget>0?Math.min(100,tot/S.budget*100):0;
    const by=k=>sum(S.recs.filter(r=>r.st==k));
    const cs=CATS.map((c,i)=>[c,sum(mr.filter(r=>r.cat==i))]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
@@ -86,19 +86,58 @@ const Expense = (() => {
    <div class="stats"><div class="stat" style="border-color:var(--b)" onclick="Expense.go('list','draft')"><small>待提交</small><b data-n="${by('draft')}">${money(by('draft'))}</b></div><div class="stat" style="border-color:var(--y)" onclick="Expense.go('list','sub')"><small>审批中</small><b data-n="${by('sub')}">${money(by('sub'))}</b></div><div class="stat" style="border-color:var(--t)" onclick="Expense.go('list','paid')"><small>已报销</small><b data-n="${by('paid')}">${money(by('paid'))}</b></div></div>
    <h2>本月支出构成</h2><div class="card donut"><div class="ring" style="background:conic-gradient(${grad})"><div><span><b>${mr.length} 笔</b>本月</span></div></div><div class="lg">${cs.length?cs.slice(0,5).map(([c,v])=>`<span><em style="background:${c[2]}"></em>${c[0]}<s>${money(v)}</s></span>`).join(''):'<span>本月还没有记录</span>'}</div></div>
    <h2>最近记录<button class="text-action" onclick="Expense.go('list','all')">查看全部</button></h2>${S.recs.length?[...S.recs].sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id).slice(0,5).map(item).join(''):'<div class="card empty">暂无费用记录</div>'}`}
-  function list(){const q=S.q.trim();let a=S.recs.filter(r=>(S.filter=='all'||r.st==S.filter)&&(!q||(r.title+r.note+CATS[r.cat][0]+r.prj).includes(q)));
-   a.sort((x,y)=>y.date.localeCompare(x.date)||y.id-x.id);
+  // Preserve the existing draft batch flow; the approval filter has its own paid flow.
+  function pickStatus(){return S.filter==='sub'?'sub':'draft'}
+  function visibleRecords(){
+   const q=S.q.trim();
+   return S.recs.filter(r=>(S.filter==='all'||r.st===S.filter)&&(!q||(r.title+r.note+CATS[r.cat][0]+r.prj).includes(q)))
+    .sort((x,y)=>y.date.localeCompare(x.date)||y.id-x.id);
+  }
+  function eligibleRecords(){return visibleRecords().filter(r=>r.st===pickStatus())}
+  function selectedRecords(){return eligibleRecords().filter(r=>S.pick.includes(r.id))}
+  function bulkHtml(){
+   if(!S.multi)return '';
+   const eligible=eligibleRecords(), selected=selectedRecords(), all=eligible.length>0&&selected.length===eligible.length;
+   return `<div class="pickbar"><div class="pickbar-info"><small>仅“${ST[pickStatus()][0]}”记录可勾选</small><span>已选 ${selected.length} 笔 · ${money(sum(selected))}</span></div>
+    <div class="pickbar-actions"><button type="button" onclick="Expense.toggleAll()" ${eligible.length?'':'disabled'}>${all?'取消全选':'全选'}</button><button type="button" onclick="Expense.submitPick()" ${selected.length?'':'disabled'}>${pickStatus()==='sub'?'批量标记已报销':'提交报销单'}</button></div></div>`;
+  }
+  function list(){
    const fs=[['all','全部'],...Object.entries(ST).map(([k,v])=>[k,v[0]])];
-   const pb=S.multi&&S.pick.length?`<div class="pickbar"><span>已选 ${S.pick.length} 笔 · ${money(sum(S.recs.filter(r=>S.pick.includes(r.id))))}</span><button onclick="Expense.submitPick()">提交报销单</button></div>`:'';
-   return `<div class="top"><b>报销记录</b><button class="btn s" style="padding:8px 14px" onclick="Expense.toggleMulti()">${S.multi?'取消':'多选'}</button></div>
+   const canMulti=['all','draft','sub'].includes(S.filter);
+   return `<div class="top"><b>报销记录</b>${canMulti?`<button class="btn s" style="padding:8px 14px" onclick="Expense.toggleMulti()">${S.multi?'取消':'多选'}</button>`:''}</div>
    <input class="search" id="q" placeholder="🔍 搜索事由、分类、项目" value="${esc(S.q)}" oninput="Expense.search(this.value)">
    <div class="chips">${fs.map(f=>`<button class="chip ${S.filter==f[0]?'on':''}" onclick="Expense.setFilter('${f[0]}')">${f[1]}</button>`).join('')}</div>
-   ${S.multi?'<small style="color:var(--sub)">仅“待提交”的记录可勾选</small>':''}
-   <div id="ls" style="margin-top:8px">${lsHtml(a)}</div>${pb}`}
+   <div id="bulk" class="bulk-tools">${bulkHtml()}</div>
+   <div id="ls" style="margin-top:8px">${lsHtml(visibleRecords())}</div>`;
+  }
   function lsHtml(a){return a.length?`<div class="row" style="margin-bottom:8px;color:var(--sub);font-size:12px"><span>共 ${a.length} 笔</span><span>合计 ${money(sum(a))}</span></div>`+a.map(item).join(''):'<div class="empty">🗂️<br>没有符合条件的记录<br>点下方 ＋ 记一笔</div>'}
-  function sl(){const q=S.q.trim();$('#ls').innerHTML=lsHtml(S.recs.filter(r=>(S.filter=='all'||r.st==S.filter)&&(!q||(r.title+r.note+CATS[r.cat][0]+r.prj).includes(q))).sort((x,y)=>y.date.localeCompare(x.date)))}
-  function pk(id){const i=S.pick.indexOf(id);i<0?S.pick.push(id):S.pick.splice(i,1);render()}
-  function submitPick(){S.recs.forEach(r=>{if(S.pick.includes(r.id))r.st='sub'});toast('已提交 '+S.pick.length+' 笔，报销单 BX'+Date.now().toString().slice(-6));S.multi=false;S.pick=[];save();render()}
+  function sl(){
+   if(S.multi){const eligible=new Set(eligibleRecords().map(r=>r.id));S.pick=S.pick.filter(id=>eligible.has(id))}
+   $('#ls').innerHTML=lsHtml(visibleRecords());
+   $('#bulk').innerHTML=bulkHtml();
+  }
+  function pk(id){
+   if(!S.multi||!eligibleRecords().some(r=>r.id===id))return;
+   const i=S.pick.indexOf(id);i<0?S.pick.push(id):S.pick.splice(i,1);sl();
+  }
+  function toggleAll(){
+   if(!S.multi)return;
+   const eligible=eligibleRecords();
+   S.pick=eligible.length&&eligible.every(r=>S.pick.includes(r.id))?[]:eligible.map(r=>r.id);
+   sl();
+  }
+  async function submitPick(){
+   if(!S.multi)return;
+   const selected=selectedRecords(), from=pickStatus(), to=from==='sub'?'paid':'sub';
+   if(!selected.length)return;
+   const state=S, ids=new Set(selected.map(r=>r.id));
+   if(from==='sub'&&!await actions.confirmAction('确认将选中的 '+selected.length+' 笔（'+money(sum(selected))+'）标记为已报销？'))return;
+   if(!main||S!==state||S.tab!=='list'||!S.multi||pickStatus()!==from)return;
+   const records=S.recs.map(r=>ids.has(r.id)&&r.st===from?{...r,st:to}:r);
+   if(!save({records}))return;
+   S.recs=records;S.multi=false;S.pick=[];render();
+   toast(to==='paid'?'已标记 '+selected.length+' 笔为已报销':'已提交 '+selected.length+' 笔，报销单 BX'+Date.now().toString().slice(-6));
+  }
   function stats(){const now=new Date(),ms=[];for(let i=5;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth()-i,1);ms.push([d.getMonth()+1+'月',ym(d)])}
    const vs=ms.map(m=>sum(S.recs.filter(r=>r.date.startsWith(m[1])))),mx=Math.max(...vs,1);
    const all=sum(S.recs),cs=CATS.map((c,i)=>[c,sum(S.recs.filter(r=>r.cat==i))]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
@@ -197,7 +236,7 @@ const Expense = (() => {
     });
   }
 
-  function toggleMulti(){S.multi=!S.multi;S.pick=[];render()}
+  function toggleMulti(){if(!['all','draft','sub'].includes(S.filter))return;S.multi=!S.multi;S.pick=[];render()}
   function search(value){S.q=value;sl()}
   function setBudget(input){
     const budget=input.valueAsNumber;
@@ -226,6 +265,6 @@ const Expense = (() => {
     addImgs, addLink, addPrj, chooseFile, closeSheet, createProject,
     del, go, manageProjects, openAdd, openDetail, pk,
     removeAttachment, removeProject, saveAdd, search, selectOption,
-    setBudget, setField, setFilter, setSt, submitPick, toggleMulti, viewImg
+    setBudget, setField, setFilter, setSt, submitPick, toggleAll, toggleMulti, viewImg
   };
 })();
